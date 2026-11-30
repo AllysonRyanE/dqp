@@ -14,6 +14,8 @@ Carga de cada lote via DataFrame pandas + "INSERT ... SELECT * FROM df",
 igual ao caminho Trino/Postgres.
 """
 
+import re
+
 import duckdb
 import pandas as pd
 from loguru import logger
@@ -21,6 +23,25 @@ from pymysql.constants import FIELD_TYPE
 from pymysql.cursors import SSCursor
 
 TAMANHO_LOTE_PADRAO = 10_000
+
+# MySQL (fora do sql_mode NO_ZERO_DATE/NO_ZERO_IN_DATE, comum em bases
+# legadas) aceita datas com ano, mês ou dia zerados, tipo "0000-00-00" ou
+# "2024-00-15". O PyMySQL tenta converter pra `datetime.date`/`datetime`,
+# falha e devolve a string crua (não `None`), que cai direto no
+# `INSERT ... SELECT` sem passar por validação. O DuckDB rejeita essa
+# string ao fazer o CAST implícito pra DATE/TIMESTAMP e derruba a tabela
+# inteira. Normaliza pra NULL antes do INSERT: mês ou dia zerado não tem
+# como virar uma data válida de qualquer forma.
+_RE_DATA_HORA_MYSQL = re.compile(r"^(\d{4})-(\d{2})-(\d{2})([ T]\d{2}:\d{2}:\d{2}(\.\d+)?)?$")
+
+
+def _normalizar_data_zerada_mysql(valor_str: str, tipo_duckdb: str) -> str | None:
+    if tipo_duckdb not in ("DATE", "TIMESTAMP"):
+        return valor_str
+    m = _RE_DATA_HORA_MYSQL.match(valor_str)
+    if m and (m.group(2) == "00" or m.group(3) == "00"):
+        return None
+    return valor_str
 
 # Mapeamento de FIELD_TYPE (protocolo MySQL) -> tipo DuckDB. O resto cai em
 # VARCHAR (ver `_tipo_duckdb_mysql`).
@@ -108,7 +129,13 @@ def extrair_para_duckdb_mysql(
             if not lote:
                 break
             df_lote = pd.DataFrame(
-                [[None if v is None else str(v) for v in linha] for linha in lote],
+                [
+                    [
+                        None if v is None else _normalizar_data_zerada_mysql(str(v), tipo)
+                        for v, tipo in zip(linha, tipos_duckdb)
+                    ]
+                    for linha in lote
+                ],
                 columns=colunas,
                 dtype="string",
             )

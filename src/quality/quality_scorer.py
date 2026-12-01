@@ -87,10 +87,12 @@ class QualityScorer:
         tipo = metrics.get("tipo_dado_inferido")
 
         if tipo == "DateTime":
-            percentual_invalidas = metrics.get("percentual_datas_invalidas")
-            if percentual_invalidas is None:
+            # Chave crua do profiler: fração 0-1, não o "percentual_*" que só
+            # existe depois, na transformação do loader pra persistência.
+            fracao_invalidas = metrics.get("p_invalid_dates")
+            if fracao_invalidas is None:
                 return None
-            return max(0.0, 100.0 - percentual_invalidas)
+            return max(0.0, 100.0 - fracao_invalidas * 100.0)
 
         if tipo in ("Text", "Categorical"):
             graus_mistura = [

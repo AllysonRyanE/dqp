@@ -13,8 +13,10 @@ def scorer():
     return QualityScorer()
 
 
-def test_consistencia_datetime_usa_percentual_invalidas(scorer):
-    metrics = {"tipo_dado_inferido": "DateTime", "percentual_datas_invalidas": 10.0}
+def test_consistencia_datetime_usa_fracao_invalidas_do_profiler(scorer):
+    # Chave crua do profiler (fração 0-1), não o "percentual_*" que só existe
+    # depois, na transformação do loader pra persistência (ver quality_scorer.py).
+    metrics = {"tipo_dado_inferido": "DateTime", "p_invalid_dates": 0.10}
     assert scorer.calculate_consistency_score(metrics) == 90.0
 
 

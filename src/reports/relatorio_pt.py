@@ -226,8 +226,8 @@ tr:last-child td { border-bottom: none; }
 .passou { border-left: 4px solid #1a7f37; }
 .rodape { margin-top: 40px; color: #999; font-size: 0.8em; text-align: center; }
 .tag-origem { font-size: 0.75em; padding: 1px 8px; border-radius: 10px; background: #eee; color: #555; }
-table.heatmap { table-layout: fixed; }
-table.heatmap th, table.heatmap td { padding: 4px 6px; font-size: 0.78em; white-space: nowrap; }
+table.heatmap { table-layout: auto; width: auto; }
+table.heatmap th, table.heatmap td { padding: 4px 6px; font-size: 0.78em; white-space: nowrap; min-width: 48px; }
 table.heatmap th:first-child { text-align: right; background: #fafafa; }
 """
 

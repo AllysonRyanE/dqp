@@ -34,10 +34,59 @@ def _separar_evidencia_conclusao(mensagem: Optional[str]) -> Tuple[str, str]:
     return mensagem, ""
 
 CORES_CLASSIFICACAO = {
-    "Ótimo": ("#8a6d00", "#fff4cc"),
-    "Regular": ("#555555", "#e8e8e8"),
-    "Crítico": ("#7a3b12", "#f0dcc8"),
+    "Ótimo": ("#f5c84b", "#352b0f"),
+    "Regular": ("#aeb4c0", "#262a33"),
+    "Crítico": ("#ff8a65", "#3a1f16"),
 }
+
+# Legenda de cada alerta automático do sistema (ver system_alerts.py), reaproveitando
+# a mesma interpretação em linguagem simples usada ao gerar o alerta. Regras de
+# usuário (origem='usuario') não têm código fixo, então caem no texto genérico abaixo.
+_LEGENDA_ALERTAS_SISTEMA = {
+    "cardinalidade_muito_alta": (
+        "quase todo valor da coluna é distinto, um padrão típico de identificador "
+        "(CPF, ID, hash) e não de um atributo a ser comparado entre registros."
+    ),
+    "correlacao_alta": (
+        "as duas colunas tendem a variar juntas e podem estar repetindo a mesma "
+        "informação (redundância, repetição); vale avaliar se é necessário manter as duas."
+    ),
+    "distorcao_estatistica": (
+        "a distribuição da coluna é puxada por valores bem diferentes da maioria "
+        "(assimetria); comum em campos monetários ou de quantidade, vale checar se os "
+        "valores extremos são reais ou erro de digitação."
+    ),
+    "curtose_extrema": (
+        "há mais valores muito acima ou muito abaixo da média do que o esperado, "
+        "indicando possíveis outliers (anomalias), ou os valores estão anormalmente "
+        "concentrados; vale investigar os casos extremos."
+    ),
+    "muitos_zeros": (
+        "boa parte dos valores é zero, o que pode indicar campo não preenchido na "
+        "maioria dos registros, ou que zero é um valor legítimo e frequente nesse contexto."
+    ),
+    "muitos_negativos": (
+        "boa parte dos valores é negativa; vale confirmar se isso faz sentido pra essa "
+        "coluna (estorno, ajuste) ou se indica erro de lançamento."
+    ),
+    "desequilibrio_categorico": (
+        "poucas categorias concentram quase todos os registros; pode refletir a realidade "
+        "do negócio ou indicar que valores raros não estão sendo registrados."
+    ),
+    "tipo_fisico_divergente": (
+        "a coluna está declarada como texto no banco de origem, mas a maioria dos valores "
+        "é interpretável como número ou data; pode ser uma modelagem de tipo inadequada, ou "
+        "um identificador mantido como texto de propósito (ex.: CPF/CNPJ)."
+    ),
+    "dependencia_funcional_com_excecoes": (
+        "uma coluna quase sempre determina a outra, mas algumas linhas quebram essa regra; "
+        "pode ser exceção legítima de negócio ou erro de cadastro nessas linhas."
+    ),
+}
+_LEGENDA_REGRA_USUARIO = (
+    "regra de negócio configurada pelo usuário para essa base; o valor mostrado é o "
+    "percentual de conformidade apurado."
+)
 
 
 def _badge_classificacao(classificacao: Optional[str]) -> str:
@@ -60,8 +109,8 @@ def _fmt(valor: Any, sufixo: str = "", casas: int = 2) -> str:
 
 def _fmt_variacao(valor: Optional[float]) -> str:
     if valor is None:
-        return "<span style=\"color:#888\">sem execução anterior</span>"
-    cor = "#1a7f37" if valor >= 0 else "#c0342a"
+        return "<span style=\"color:#6b7280\">sem execução anterior</span>"
+    cor = "#3ddc84" if valor >= 0 else "#ff6b5e"
     seta = "▲" if valor >= 0 else "▼"
     return f'<span style="color:{cor};font-weight:600">{seta} {abs(valor):.2f} pts</span>'
 
@@ -126,7 +175,8 @@ def _buscar_regras(engine: Engine, sk_execucao: int) -> List[Dict[str, Any]]:
             text(
                 """
                 SELECT r.codigo, r.nome_exibicao, ra.origem, ra.colunas_envolvidas,
-                       ra.passou, ra.percentual_conformidade, ra.qtd_violacoes, ra.mensagem
+                       ra.passou, ra.percentual_conformidade, ra.qtd_violacoes, ra.mensagem,
+                       ra.parametros
                 FROM fato_regra_aplicada ra
                 JOIN dim_regra r ON r.sk_regra_tipo = ra.sk_regra_tipo
                 WHERE ra.sk_execucao = :sk_execucao
@@ -201,34 +251,44 @@ def _buscar_duplicatas_amostra(engine: Engine, sk_execucao: int, limite: int = 5
 # ------------------------------------------------------------------ #
 
 _CSS_BASE = """
-body { font-family: -apple-system, "Segoe UI", Roboto, Arial, sans-serif; color: #1a1a1a; background: #f7f7f8;
+body { font-family: -apple-system, "Segoe UI", Roboto, Arial, sans-serif; color: #e7e9ee; background: #0f1115;
        margin: 0; padding: 40px 24px; }
 .container { max-width: 1100px; margin: 0 auto; }
-h1 { font-size: 1.6em; margin-bottom: 4px; }
-h2 { font-size: 1.2em; margin-top: 36px; border-bottom: 2px solid #eee; padding-bottom: 6px; }
-.subtitulo { color: #666; font-size: 0.95em; margin-bottom: 24px; }
-.cartao-score { display: flex; align-items: center; gap: 24px; background: white; border-radius: 12px;
-                padding: 24px; box-shadow: 0 1px 3px rgba(0,0,0,0.08); margin-bottom: 24px; }
+h1 { font-size: 1.6em; margin-bottom: 4px; color: #f5f6f8; }
+h2 { font-size: 1.2em; margin-top: 36px; border-bottom: 2px solid #262a33; padding-bottom: 6px; color: #f5f6f8; }
+.subtitulo { color: #9aa0ab; font-size: 0.95em; margin-bottom: 24px; }
+.cartao-score { display: flex; align-items: center; gap: 24px; background: #171a21; border: 1px solid #262a33;
+                border-radius: 12px; padding: 24px; box-shadow: 0 1px 3px rgba(0,0,0,0.3); margin-bottom: 24px; }
 .score-numero { font-size: 2.8em; font-weight: 700; }
 .grid-resumo { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; margin: 16px 0; }
-.item-resumo { background: white; border-radius: 8px; padding: 14px 16px; box-shadow: 0 1px 2px rgba(0,0,0,0.06); }
-.item-resumo .rotulo { font-size: 0.8em; color: #777; }
-.item-resumo .valor { font-size: 1.3em; font-weight: 600; }
-table { width: 100%; border-collapse: collapse; background: white; border-radius: 8px; overflow: hidden;
-        box-shadow: 0 1px 2px rgba(0,0,0,0.06); font-size: 0.9em; }
-th, td { padding: 8px 12px; text-align: left; border-bottom: 1px solid #eee; }
-th { background: #fafafa; font-weight: 600; color: #444; }
+.item-resumo { background: #171a21; border: 1px solid #262a33; border-radius: 8px; padding: 14px 16px; }
+.item-resumo .rotulo { font-size: 0.8em; color: #9aa0ab; }
+.item-resumo .valor { font-size: 1.3em; font-weight: 600; color: #f5f6f8; }
+table { width: 100%; border-collapse: collapse; background: #171a21; border: 1px solid #262a33; border-radius: 8px;
+        overflow: hidden; font-size: 0.9em; }
+th, td { padding: 8px 12px; text-align: left; border-bottom: 1px solid #262a33; color: #d7dae0; }
+th { background: #1d2029; font-weight: 600; color: #aeb4c0; }
 tr:last-child td { border-bottom: none; }
+tr:hover td { background: #1b1e26; }
 .lista-problemas { list-style: none; padding: 0; }
-.lista-problemas li { background: white; border-radius: 8px; padding: 12px 16px; margin-bottom: 8px;
-                      box-shadow: 0 1px 2px rgba(0,0,0,0.06); }
-.falhou { border-left: 4px solid #c0342a; }
-.passou { border-left: 4px solid #1a7f37; }
-.rodape { margin-top: 40px; color: #999; font-size: 0.8em; text-align: center; }
-.tag-origem { font-size: 0.75em; padding: 1px 8px; border-radius: 10px; background: #eee; color: #555; }
+.lista-problemas li { background: #171a21; border: 1px solid #262a33; border-radius: 8px; padding: 12px 16px;
+                      margin-bottom: 8px; color: #d7dae0; }
+.falhou { border-left: 4px solid #e5484d; }
+.passou { border-left: 4px solid #2dd4a7; }
+.rodape { margin-top: 40px; color: #6b7280; font-size: 0.8em; text-align: center; }
+.tag-origem { font-size: 0.75em; padding: 1px 8px; border-radius: 10px; background: #262a33; color: #aeb4c0; }
 table.heatmap { table-layout: auto; width: auto; }
 table.heatmap th, table.heatmap td { padding: 4px 6px; font-size: 0.78em; white-space: nowrap; min-width: 48px; }
-table.heatmap th:first-child { text-align: right; background: #fafafa; }
+table.heatmap th:first-child { text-align: right; background: #1d2029; }
+code { background: #1d2029; padding: 1px 6px; border-radius: 4px; color: #d7dae0; }
+table.alertas-pivot td { text-align: center; font-variant-numeric: tabular-nums; }
+table.alertas-pivot td:first-child { text-align: left; font-weight: 600; color: #e7e9ee; }
+table.alertas-pivot td.valor-alerta { color: #ffb454; font-weight: 600; }
+table.alertas-pivot td.vazio { color: #3d424d; }
+.legenda-alertas { list-style: none; padding: 0; margin-top: 12px; }
+.legenda-alertas li { padding: 8px 0; border-bottom: 1px solid #1d2029; color: #aeb4c0; font-size: 0.88em; }
+.legenda-alertas li:last-child { border-bottom: none; }
+.legenda-alertas strong { color: #e7e9ee; }
 """
 
 
@@ -294,25 +354,92 @@ def _piores_colunas(colunas: List[Dict[str, Any]], n: int = 5) -> str:
     return f'<ul class="lista-problemas">{linhas}</ul>'
 
 
-def _lista_regras_falhas(regras: List[Dict[str, Any]], n: Optional[int] = None) -> str:
+def _valor_celula_alerta(r: Dict[str, Any]) -> str:
+    """Extrai, de `parametros` (fato_regra_aplicada), um valor curto e representativo
+    pra mostrar entre parênteses na tabela-pivô de alertas. Pra regra de usuário, sem
+    código de sistema conhecido, cai no % de conformidade (campo comum a toda regra)."""
+    codigo = r.get("codigo")
+    params = r.get("parametros") or {}
+
+    if codigo == "cardinalidade_muito_alta":
+        return _fmt(params.get("percentual_distintos"), "%")
+    if codigo == "correlacao_alta":
+        valor = params.get("valor_correlacao")
+        return f"{valor:.2f}" if valor is not None else "—"
+    if codigo == "distorcao_estatistica":
+        valor = params.get("assimetria")
+        return f"assim. {valor:.2f}" if valor is not None else "—"
+    if codigo == "curtose_extrema":
+        valor = params.get("curtose")
+        return f"curt. {valor:.2f}" if valor is not None else "—"
+    if codigo == "muitos_zeros":
+        return _fmt(params.get("percentual_zeros"), "%")
+    if codigo == "muitos_negativos":
+        return _fmt(params.get("percentual_negativos"), "%")
+    if codigo == "desequilibrio_categorico":
+        valor = params.get("indice_concentracao")
+        return f"{valor:.2f}" if valor is not None else "—"
+    if codigo == "tipo_fisico_divergente":
+        return _fmt(params.get("percentual_parseavel"), "%")
+    if codigo == "dependencia_funcional_com_excecoes":
+        pct_sem_excecao = params.get("percentual_grupos_sem_excecao")
+        qtd_excecao = params.get("qtd_linhas_excecao")
+        if pct_sem_excecao is not None and qtd_excecao is not None:
+            return f"{pct_sem_excecao:.1f}%, {qtd_excecao} exc."
+        return "—"
+    return _fmt(r.get("percentual_conformidade"), "%")
+
+
+def _tabela_pivot_alertas(regras: List[Dict[str, Any]]) -> str:
+    """Tabela-pivô: uma coluna por tipo de alerta/regra, uma linha por coluna (ou par
+    de colunas) do dataset que o disparou, valor entre parênteses na célula. Substitui
+    a antiga lista encadeada de alertas, que repetia o nome do alerta a cada item."""
     falhas = [r for r in regras if not r["passou"]]
-    if n:
-        falhas = falhas[:n]
     if not falhas:
         return "<p>Nenhum alerta ou regra violada nessa execução. ✅</p>"
-    def _linha(r):
-        evidencia, conclusao = _separar_evidencia_conclusao(r["mensagem"])
-        texto = f"{evidencia} {conclusao}".strip() if conclusao else evidencia
-        return (
-            f'<li class="falhou">'
-            f'<span class="tag-origem">{"sistema" if r["origem"] == "sistema" else "regra do usuário"}</span> '
-            f"<strong>{html.escape(r['nome_exibicao'])}</strong> "
-            f"({html.escape(r['colunas_envolvidas'] or '')}): {html.escape(texto)}"
-            f"</li>"
-        )
 
-    linhas = "".join(_linha(r) for r in falhas)
-    return f'<ul class="lista-problemas">{linhas}</ul>'
+    colunas_alerta: List[str] = []
+    linhas_chave: List[str] = []
+    pivot: Dict[str, Dict[str, str]] = {}
+    codigo_do_alerta: Dict[str, Optional[str]] = {}
+
+    for r in falhas:
+        nome_alerta = r["nome_exibicao"]
+        linha = r["colunas_envolvidas"] or "—"
+        if nome_alerta not in colunas_alerta:
+            colunas_alerta.append(nome_alerta)
+        if linha not in linhas_chave:
+            linhas_chave.append(linha)
+        pivot.setdefault(linha, {})[nome_alerta] = _valor_celula_alerta(r)
+        codigo_do_alerta[nome_alerta] = r.get("codigo")
+
+    linhas_chave.sort()
+
+    cabecalho = "<th>Coluna(s)</th>" + "".join(f"<th>{html.escape(c)}</th>" for c in colunas_alerta)
+    corpo = "".join(
+        "<tr>"
+        f"<td>{html.escape(linha)}</td>"
+        + "".join(
+            (
+                f'<td class="valor-alerta">({html.escape(pivot[linha][col])})</td>'
+                if col in pivot.get(linha, {})
+                else '<td class="vazio">—</td>'
+            )
+            for col in colunas_alerta
+        )
+        + "</tr>"
+        for linha in linhas_chave
+    )
+    tabela = f'<table class="alertas-pivot"><tr>{cabecalho}</tr>{corpo}</table>'
+
+    itens_legenda = "".join(
+        f"<li><strong>{html.escape(nome_alerta)}</strong>: "
+        f"{html.escape(_LEGENDA_ALERTAS_SISTEMA.get(codigo_do_alerta.get(nome_alerta), _LEGENDA_REGRA_USUARIO))}</li>"
+        for nome_alerta in colunas_alerta
+    )
+    legenda = f'<ul class="legenda-alertas">{itens_legenda}</ul>'
+
+    return f"{tabela}{legenda}"
 
 
 def _tabela_colunas_completa(colunas: List[Dict[str, Any]]) -> str:
@@ -396,7 +523,7 @@ def _heatmap_correlacoes(pares: List[Dict[str, Any]]) -> str:
     linhas = "".join(
         f"<tr><th>{html.escape(a)}</th>"
         + "".join(
-            f'<td style="background:{_cor_heatmap(_valor(a, b))};text-align:center">{_fmt(_valor(a, b), casas=2)}</td>'
+            f'<td style="background:{_cor_heatmap(_valor(a, b))};color:#1a1a1a;text-align:center">{_fmt(_valor(a, b), casas=2)}</td>'
             for b in colunas
         )
         + "</tr>"
@@ -460,7 +587,7 @@ def gerar_html_executivo(engine: Engine, nome_base: str, sk_execucao: Optional[i
 <h2>Colunas que mais precisam de atenção</h2>
 {_piores_colunas(colunas)}
 <h2>Alertas e regras violadas</h2>
-{_lista_regras_falhas(regras)}
+{_tabela_pivot_alertas(regras)}
 {_rodape()}
 </body></html>"""
     return corpo

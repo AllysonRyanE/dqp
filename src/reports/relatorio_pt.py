@@ -40,8 +40,9 @@ CORES_CLASSIFICACAO = {
 }
 
 # Legenda de cada alerta automático do sistema (ver system_alerts.py), reaproveitando
-# a mesma interpretação em linguagem simples usada ao gerar o alerta. Regras de
-# usuário (origem='usuario') não têm código fixo, então caem no texto genérico abaixo.
+# a mesma interpretação em linguagem simples usada ao gerar o alerta. A tabela-pivô
+# (ver _tabela_pivot_alertas) só recebe regras origem='sistema' — regras de usuário
+# (Streamlit) continuam no formato antigo, em seção separada.
 _LEGENDA_ALERTAS_SISTEMA = {
     "cardinalidade_muito_alta": (
         "quase todo valor da coluna é distinto, um padrão típico de identificador "
@@ -83,10 +84,7 @@ _LEGENDA_ALERTAS_SISTEMA = {
         "pode ser exceção legítima de negócio ou erro de cadastro nessas linhas."
     ),
 }
-_LEGENDA_REGRA_USUARIO = (
-    "regra de negócio configurada pelo usuário para essa base; o valor mostrado é o "
-    "percentual de conformidade apurado."
-)
+_LEGENDA_ALERTA_DESCONHECIDA = "alerta automático do sistema (sem descrição cadastrada pra esse código)."
 
 
 def _badge_classificacao(classificacao: Optional[str]) -> str:
@@ -105,6 +103,15 @@ def _fmt(valor: Any, sufixo: str = "", casas: int = 2) -> str:
     if isinstance(valor, (int, float)):
         return f"{valor:.{casas}f}{sufixo}"
     return html.escape(str(valor))
+
+
+def _fmt_tipo_coluna(tipo_dado_inferido: Optional[str]) -> str:
+    """'Unsupported' é o rótulo interno do profiler (ver duckdb_profiler.py) pra
+    coluna sem nenhum valor não-nulo pra inferir tipo algum; no relatório isso vira
+    um rótulo que qualquer leitor entende de cara."""
+    if tipo_dado_inferido == "Unsupported":
+        return "Coluna vazia"
+    return html.escape(tipo_dado_inferido) if tipo_dado_inferido else "?"
 
 
 def _fmt_variacao(valor: Optional[float]) -> str:
@@ -290,6 +297,7 @@ table.alertas-pivot td.vazio { color: #3d424d; }
 .legenda-alertas li { padding: 8px 0; border-bottom: 1px solid #1d2029; color: #aeb4c0; font-size: 0.88em; }
 .legenda-alertas li:last-child { border-bottom: none; }
 .legenda-alertas strong { color: #e7e9ee; }
+.legenda-alertas em { color: #7d8390; font-style: normal; }
 """
 
 
@@ -347,7 +355,7 @@ def _piores_colunas(colunas: List[Dict[str, Any]], n: int = 5) -> str:
         return "<p>Nenhuma coluna com problema relevante.</p>"
     linhas = "".join(
         f"<li>"
-        f"<strong>{html.escape(c['nome_coluna'])}</strong> ({html.escape(c['tipo_dado_inferido'] or '?')}): "
+        f"<strong>{html.escape(c['nome_coluna'])}</strong> ({_fmt_tipo_coluna(c['tipo_dado_inferido'])}): "
         f"score {_fmt(c['score_geral'], casas=1)} {_badge_classificacao(c['classificacao'])}"
         f"</li>"
         for c in piores
@@ -357,8 +365,9 @@ def _piores_colunas(colunas: List[Dict[str, Any]], n: int = 5) -> str:
 
 def _valor_celula_alerta(r: Dict[str, Any]) -> str:
     """Extrai, de `parametros` (fato_regra_aplicada), um valor curto e representativo
-    pra mostrar entre parênteses na tabela-pivô de alertas. Pra regra de usuário, sem
-    código de sistema conhecido, cai no % de conformidade (campo comum a toda regra)."""
+    pra mostrar entre parênteses na tabela-pivô de alertas automáticos do sistema.
+    Código não reconhecido (alerta novo, ainda sem mapeamento aqui) cai no % de
+    conformidade, campo comum a toda regra."""
     codigo = r.get("codigo")
     params = r.get("parametros") or {}
 
@@ -391,13 +400,16 @@ def _valor_celula_alerta(r: Dict[str, Any]) -> str:
     return _fmt(r.get("percentual_conformidade"), "%")
 
 
-def _tabela_pivot_alertas(regras: List[Dict[str, Any]]) -> str:
-    """Tabela-pivô: uma coluna por tipo de alerta/regra, uma linha por coluna (ou par
-    de colunas) do dataset que o disparou, valor entre parênteses na célula. Substitui
-    a antiga lista encadeada de alertas, que repetia o nome do alerta a cada item."""
-    falhas = [r for r in regras if not r["passou"]]
+def _tabela_pivot_alertas(regras_sistema: List[Dict[str, Any]]) -> str:
+    """Tabela-pivô: uma coluna por tipo de alerta automático do sistema, uma linha por
+    coluna (ou par de colunas) do dataset que o disparou, valor entre parênteses na
+    célula. Substitui a antiga lista encadeada de alertas, que repetia o nome do
+    alerta a cada item. Só recebe regras origem='sistema': regras de negócio
+    configuradas no Streamlit (origem='usuario') são renderizadas à parte, no
+    formato antigo, por quem chama esta função."""
+    falhas = [r for r in regras_sistema if not r["passou"]]
     if not falhas:
-        return "<p>Nenhum alerta ou regra violada nessa execução. ✅</p>"
+        return "<p>Nenhum alerta do sistema nessa execução.</p>"
 
     colunas_alerta: List[str] = []
     linhas_chave: List[str] = []
@@ -433,14 +445,78 @@ def _tabela_pivot_alertas(regras: List[Dict[str, Any]]) -> str:
     )
     tabela = f'<table class="alertas-pivot"><tr>{cabecalho}</tr>{corpo}</table>'
 
-    itens_legenda = "".join(
-        f"<li><strong>{html.escape(nome_alerta)}</strong>: "
-        f"{html.escape(_LEGENDA_ALERTAS_SISTEMA.get(codigo_do_alerta.get(nome_alerta), _LEGENDA_REGRA_USUARIO))}</li>"
-        for nome_alerta in colunas_alerta
-    )
+    def _item_legenda(nome_alerta: str) -> str:
+        texto = _LEGENDA_ALERTAS_SISTEMA.get(codigo_do_alerta.get(nome_alerta), _LEGENDA_ALERTA_DESCONHECIDA)
+        linhas_do_alerta = [linha for linha in linhas_chave if nome_alerta in pivot.get(linha, {})]
+        encontrada_em = ", ".join(html.escape(linha) for linha in linhas_do_alerta)
+        return (
+            f"<li><strong>{html.escape(nome_alerta)}</strong>: {html.escape(texto)} "
+            f"<em>Encontrada em: {encontrada_em}.</em></li>"
+        )
+
+    itens_legenda = "".join(_item_legenda(nome_alerta) for nome_alerta in colunas_alerta)
     legenda = f'<ul class="legenda-alertas">{itens_legenda}</ul>'
 
     return f"{tabela}{legenda}"
+
+
+def _secao_regras_usuario_executivo(regras_usuario: List[Dict[str, Any]]) -> str:
+    """Regras de negócio configuradas pelo usuário via Streamlit (origem='usuario'):
+    mantém o formato antigo (lista, só falhas), já que a tabela-pivô é exclusiva dos
+    alertas automáticos do sistema. Omite a seção inteira se a base não tem nenhuma
+    regra de usuário configurada."""
+    if not regras_usuario:
+        return ""
+
+    falhas = [r for r in regras_usuario if not r["passou"]]
+    if not falhas:
+        corpo = "<p>Nenhuma regra de negócio violada nessa execução.</p>"
+    else:
+        def _linha(r):
+            evidencia, conclusao = _separar_evidencia_conclusao(r["mensagem"])
+            texto = f"{evidencia} {conclusao}".strip() if conclusao else evidencia
+            return (
+                f'<li class="falhou">'
+                f'<span class="tag-origem">regra do usuário</span> '
+                f"<strong>{html.escape(r['nome_exibicao'])}</strong> "
+                f"({html.escape(r['colunas_envolvidas'] or '')}): {html.escape(texto)}"
+                f"</li>"
+            )
+
+        corpo = f'<ul class="lista-problemas">{"".join(_linha(r) for r in falhas)}</ul>'
+
+    return f"<h2>Regras de negócio (configuradas via Streamlit)</h2>{corpo}"
+
+
+def _tabela_regras_usuario_detalhado(regras_usuario: List[Dict[str, Any]]) -> str:
+    """Mesma ideia da função acima, mas no formato antigo do relatório detalhado:
+    tabela completa (passou e não passou), uma linha por regra, com evidência
+    técnica e possível conclusão. Omite a seção se não há regra de usuário."""
+    if not regras_usuario:
+        return ""
+
+    cabecalho = (
+        "<tr><th>Regra</th><th>Colunas</th><th>Resultado</th>"
+        "<th>% conformidade</th><th>Violações</th><th>Evidência técnica</th>"
+        "<th>Possível conclusão</th></tr>"
+    )
+
+    def _linha(r):
+        evidencia, conclusao = _separar_evidencia_conclusao(r["mensagem"])
+        return (
+            "<tr>"
+            f"<td>{html.escape(r['nome_exibicao'])}</td>"
+            f"<td>{html.escape(r['colunas_envolvidas'] or '')}</td>"
+            f"<td>{'✅' if r['passou'] else '❌'}</td>"
+            f"<td>{_fmt(r['percentual_conformidade'], '%', casas=2)}</td>"
+            f"<td>{r['qtd_violacoes'] if r['qtd_violacoes'] is not None else '—'}</td>"
+            f"<td>{html.escape(evidencia)}</td>"
+            f"<td>{html.escape(conclusao)}</td>"
+            "</tr>"
+        )
+
+    linhas = "".join(_linha(r) for r in regras_usuario)
+    return f"<h2>Regras de negócio (configuradas via Streamlit)</h2><table>{cabecalho}{linhas}</table>"
 
 
 def _tabela_colunas_completa(colunas: List[Dict[str, Any]]) -> str:
@@ -452,7 +528,7 @@ def _tabela_colunas_completa(colunas: List[Dict[str, Any]]) -> str:
     linhas = "".join(
         "<tr>"
         f"<td>{html.escape(c['nome_coluna'])}</td>"
-        f"<td>{html.escape(c['tipo_dado_inferido'] or '?')}</td>"
+        f"<td>{_fmt_tipo_coluna(c['tipo_dado_inferido'])}</td>"
         f"<td>{_fmt(c['percentual_valores_nulos'], '%')}</td>"
         f"<td>{_fmt(c['percentual_valores_distintos'], '%')}</td>"
         f"<td>{_fmt(c['score_completude'])}</td>"
@@ -551,6 +627,8 @@ def gerar_html_executivo(engine: Engine, nome_base: str, sk_execucao: Optional[i
 
     colunas = _buscar_colunas(engine, execucao["sk_execucao"])
     regras = _buscar_regras(engine, execucao["sk_execucao"])
+    regras_sistema = [r for r in regras if r["origem"] == "sistema"]
+    regras_usuario = [r for r in regras if r["origem"] != "sistema"]
 
     corpo = f"""<!doctype html><html lang="pt-br"><head><meta charset="utf-8">
 <meta name="color-scheme" content="dark">
@@ -560,8 +638,9 @@ def gerar_html_executivo(engine: Engine, nome_base: str, sk_execucao: Optional[i
 {_grid_resumo(execucao)}
 <h2>Colunas que mais precisam de atenção</h2>
 {_piores_colunas(colunas)}
-<h2>Alertas e regras violadas</h2>
-{_tabela_pivot_alertas(regras)}
+<h2>Alertas do sistema</h2>
+{_tabela_pivot_alertas(regras_sistema)}
+{_secao_regras_usuario_executivo(regras_usuario)}
 {_rodape()}
 </body></html>"""
     return corpo
@@ -575,6 +654,8 @@ def gerar_html_detalhado(engine: Engine, nome_base: str, sk_execucao: Optional[i
     sk_execucao_real = execucao["sk_execucao"]
     colunas = _buscar_colunas(engine, sk_execucao_real)
     regras = _buscar_regras(engine, sk_execucao_real)
+    regras_sistema = [r for r in regras if r["origem"] == "sistema"]
+    regras_usuario = [r for r in regras if r["origem"] != "sistema"]
     matriz_correlacoes = _buscar_matriz_correlacoes(engine, sk_execucao_real)
     dependencias_funcionais = _buscar_dependencias_funcionais(engine, sk_execucao_real)
     padrao_ausencia_alto = _buscar_padrao_ausencia_alto(engine, sk_execucao_real)
@@ -593,8 +674,9 @@ def gerar_html_detalhado(engine: Engine, nome_base: str, sk_execucao: Optional[i
 {_grid_resumo(execucao)}
 <h2>Todas as colunas</h2>
 {_tabela_colunas_completa(colunas)}
-<h2>Alertas e regras violadas</h2>
-{_tabela_pivot_alertas(regras)}
+<h2>Alertas do sistema</h2>
+{_tabela_pivot_alertas(regras_sistema)}
+{_tabela_regras_usuario_detalhado(regras_usuario)}
 <h2>Matriz de correlação entre colunas</h2>
 {_heatmap_correlacoes(matriz_correlacoes)}
 <h2>Dependências funcionais encontradas</h2>

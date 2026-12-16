@@ -251,6 +251,7 @@ def _buscar_duplicatas_amostra(engine: Engine, sk_execucao: int, limite: int = 5
 # ------------------------------------------------------------------ #
 
 _CSS_BASE = """
+:root { color-scheme: dark; }
 body { font-family: -apple-system, "Segoe UI", Roboto, Arial, sans-serif; color: #e7e9ee; background: #0f1115;
        margin: 0; padding: 40px 24px; }
 .container { max-width: 1100px; margin: 0 auto; }
@@ -468,34 +469,6 @@ def _tabela_colunas_completa(colunas: List[Dict[str, Any]]) -> str:
     return f"<table>{cabecalho}{linhas}</table>"
 
 
-def _tabela_regras_completa(regras: List[Dict[str, Any]]) -> str:
-    if not regras:
-        return "<p>Nenhum alerta ou regra avaliada nessa execução.</p>"
-    cabecalho = (
-        "<tr><th>Origem</th><th>Regra</th><th>Colunas</th><th>Resultado</th>"
-        "<th>% conformidade</th><th>Violações</th><th>Evidência técnica</th>"
-        "<th>Possível conclusão</th></tr>"
-    )
-
-    def _linha(r):
-        evidencia, conclusao = _separar_evidencia_conclusao(r["mensagem"])
-        return (
-            "<tr>"
-            f"<td><span class=\"tag-origem\">{'sistema' if r['origem'] == 'sistema' else 'usuário'}</span></td>"
-            f"<td>{html.escape(r['nome_exibicao'])}</td>"
-            f"<td>{html.escape(r['colunas_envolvidas'] or '')}</td>"
-            f"<td>{'✅' if r['passou'] else '❌'}</td>"
-            f"<td>{_fmt(r['percentual_conformidade'], '%', casas=2)}</td>"
-            f"<td>{r['qtd_violacoes'] if r['qtd_violacoes'] is not None else '—'}</td>"
-            f"<td>{html.escape(evidencia)}</td>"
-            f"<td>{html.escape(conclusao)}</td>"
-            "</tr>"
-        )
-
-    linhas = "".join(_linha(r) for r in regras)
-    return f"<table>{cabecalho}{linhas}</table>"
-
-
 def _cor_heatmap(valor: Optional[float]) -> str:
     if valor is None:
         return "#f3f3f3"
@@ -580,6 +553,7 @@ def gerar_html_executivo(engine: Engine, nome_base: str, sk_execucao: Optional[i
     regras = _buscar_regras(engine, execucao["sk_execucao"])
 
     corpo = f"""<!doctype html><html lang="pt-br"><head><meta charset="utf-8">
+<meta name="color-scheme" content="dark">
 <title>Resumo de qualidade: {html.escape(nome_base)}</title><style>{_CSS_BASE}</style></head><body>
 {_cabecalho(execucao, "Resumo de Qualidade de Dados")}
 {_cartao_score(execucao)}
@@ -612,14 +586,15 @@ def gerar_html_detalhado(engine: Engine, nome_base: str, sk_execucao: Optional[i
         bloco_duplicatas = f"<h2>Amostra de linhas duplicadas</h2><ul>{exemplos}</ul>"
 
     corpo = f"""<!doctype html><html lang="pt-br"><head><meta charset="utf-8">
+<meta name="color-scheme" content="dark">
 <title>Relatório detalhado: {html.escape(nome_base)}</title><style>{_CSS_BASE}</style></head><body>
 {_cabecalho(execucao, "Relatório Detalhado de Qualidade de Dados")}
 {_cartao_score(execucao)}
 {_grid_resumo(execucao)}
 <h2>Todas as colunas</h2>
 {_tabela_colunas_completa(colunas)}
-<h2>Alertas do sistema e regras de negócio</h2>
-{_tabela_regras_completa(regras)}
+<h2>Alertas e regras violadas</h2>
+{_tabela_pivot_alertas(regras)}
 <h2>Matriz de correlação entre colunas</h2>
 {_heatmap_correlacoes(matriz_correlacoes)}
 <h2>Dependências funcionais encontradas</h2>

@@ -335,6 +335,7 @@ CREATE TABLE fato_regra_aplicada (
     passou BOOLEAN NOT NULL,
     percentual_conformidade NUMERIC(6, 3),
     qtd_violacoes BIGINT,
+    qtd_linhas_avaliadas BIGINT,
     mensagem TEXT
 );
 

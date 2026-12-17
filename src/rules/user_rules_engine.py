@@ -28,7 +28,9 @@ Contrato de `parametros` por código de regra (dim_regra.codigo):
 Cada regra de entrada é um dict {"sk_config_regra": int, "codigo": str, "parametros": dict}.
 Cada resultado de saída é um dict pronto pra virar uma linha de fato_regra_aplicada:
 {"sk_config_regra", "codigo", "colunas_envolvidas", "passou", "percentual_conformidade",
- "qtd_violacoes", "mensagem", "parametros"}.
+ "qtd_violacoes", "qtd_linhas_avaliadas", "mensagem", "parametros"}. `qtd_linhas_avaliadas`
+ só vem preenchido pras regras linha-a-linha (GE "element_count" ou SQL `total`); fica None
+ nas regras agregadas (ex: valores_distintos_entre, binárias por natureza) e em erro.
 """
 
 import gc
@@ -116,6 +118,7 @@ def _empacotar_ge_linha(regra: Dict[str, Any], colunas_envolvidas: str, resultad
         "passou": bool(resultado.success),
         "percentual_conformidade": conformidade,
         "qtd_violacoes": violacoes,
+        "qtd_linhas_avaliadas": total or None,
         "mensagem": mensagem_falha if not resultado.success else "OK: regra cumprida.",
         "parametros": regra["parametros"],
     }
@@ -132,6 +135,7 @@ def _empacotar_ge_agregado(regra: Dict[str, Any], colunas_envolvidas: str, resul
         "passou": bool(resultado.success),
         "percentual_conformidade": 100.0 if resultado.success else 0.0,
         "qtd_violacoes": 0 if resultado.success else 1,
+        "qtd_linhas_avaliadas": None,
         "mensagem": (
             f"OK: valor observado: {valor_observado}."
             if resultado.success
@@ -151,6 +155,7 @@ def _empacotar_sql(regra: Dict[str, Any], colunas_envolvidas: str, violacoes: in
         "passou": passou,
         "percentual_conformidade": conformidade,
         "qtd_violacoes": violacoes,
+        "qtd_linhas_avaliadas": total or None,
         "mensagem": mensagem_falha if not passou else "OK: regra cumprida.",
         "parametros": regra["parametros"],
     }
@@ -164,6 +169,7 @@ def _resultado_erro(regra: Dict[str, Any], colunas_envolvidas: str, erro: str) -
         "passou": False,
         "percentual_conformidade": None,
         "qtd_violacoes": None,
+        "qtd_linhas_avaliadas": None,
         "mensagem": f"Erro ao avaliar a regra: {erro}",
         "parametros": regra["parametros"],
     }

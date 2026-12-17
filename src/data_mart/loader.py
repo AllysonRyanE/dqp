@@ -611,10 +611,12 @@ class DataMartLoader:
                         """
                         INSERT INTO fato_regra_aplicada (
                             sk_execucao, sk_base, sk_atributo, sk_regra_tipo, sk_config_regra, origem,
-                            colunas_envolvidas, parametros, passou, percentual_conformidade, qtd_violacoes, mensagem
+                            colunas_envolvidas, parametros, passou, percentual_conformidade, qtd_violacoes,
+                            qtd_linhas_avaliadas, mensagem
                         ) VALUES (
                             :sk_execucao, :sk_base, :sk_atributo, :sk_regra_tipo, :sk_config_regra, 'usuario',
-                            :colunas_envolvidas, CAST(:parametros AS jsonb), :passou, :percentual_conformidade, :qtd_violacoes, :mensagem
+                            :colunas_envolvidas, CAST(:parametros AS jsonb), :passou, :percentual_conformidade, :qtd_violacoes,
+                            :qtd_linhas_avaliadas, :mensagem
                         )
                         """
                     ),
@@ -629,6 +631,7 @@ class DataMartLoader:
                         "passou": resultado["passou"],
                         "percentual_conformidade": resultado["percentual_conformidade"],
                         "qtd_violacoes": resultado["qtd_violacoes"],
+                        "qtd_linhas_avaliadas": resultado.get("qtd_linhas_avaliadas"),
                         "mensagem": resultado["mensagem"],
                     },
                 )

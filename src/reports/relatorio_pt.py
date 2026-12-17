@@ -182,8 +182,8 @@ def _buscar_regras(engine: Engine, sk_execucao: int) -> List[Dict[str, Any]]:
             text(
                 """
                 SELECT r.codigo, r.nome_exibicao, ra.origem, ra.colunas_envolvidas,
-                       ra.passou, ra.percentual_conformidade, ra.qtd_violacoes, ra.mensagem,
-                       ra.parametros
+                       ra.passou, ra.percentual_conformidade, ra.qtd_violacoes, ra.qtd_linhas_avaliadas,
+                       ra.mensagem, ra.parametros
                 FROM fato_regra_aplicada ra
                 JOIN dim_regra r ON r.sk_regra_tipo = ra.sk_regra_tipo
                 WHERE ra.sk_execucao = :sk_execucao
@@ -378,10 +378,10 @@ def _valor_celula_alerta(r: Dict[str, Any]) -> str:
         return f"{valor:.2f}" if valor is not None else "—"
     if codigo == "distorcao_estatistica":
         valor = params.get("assimetria")
-        return f"assim. {valor:.2f}" if valor is not None else "—"
+        return f"assimetria {valor:.2f}" if valor is not None else "—"
     if codigo == "curtose_extrema":
         valor = params.get("curtose")
-        return f"curt. {valor:.2f}" if valor is not None else "—"
+        return f"curtose {valor:.2f}" if valor is not None else "—"
     if codigo == "muitos_zeros":
         return _fmt(params.get("percentual_zeros"), "%")
     if codigo == "muitos_negativos":
@@ -395,7 +395,8 @@ def _valor_celula_alerta(r: Dict[str, Any]) -> str:
         pct_sem_excecao = params.get("percentual_grupos_sem_excecao")
         qtd_excecao = params.get("qtd_linhas_excecao")
         if pct_sem_excecao is not None and qtd_excecao is not None:
-            return f"{pct_sem_excecao:.1f}%, {qtd_excecao} exc."
+            rotulo_excecao = "exceção" if qtd_excecao == 1 else "exceções"
+            return f"{pct_sem_excecao:.1f}%, {qtd_excecao} {rotulo_excecao}"
         return "—"
     return _fmt(r.get("percentual_conformidade"), "%")
 
@@ -451,7 +452,7 @@ def _tabela_pivot_alertas(regras_sistema: List[Dict[str, Any]]) -> str:
         encontrada_em = ", ".join(html.escape(linha) for linha in linhas_do_alerta)
         return (
             f"<li><strong>{html.escape(nome_alerta)}</strong>: {html.escape(texto)} "
-            f"<em>Encontrada em: {encontrada_em}.</em></li>"
+            f"<em><strong>Encontrada em:</strong> {encontrada_em}.</em></li>"
         )
 
     itens_legenda = "".join(_item_legenda(nome_alerta) for nome_alerta in colunas_alerta)
@@ -485,38 +486,46 @@ def _secao_regras_usuario_executivo(regras_usuario: List[Dict[str, Any]]) -> str
 
         corpo = f'<ul class="lista-problemas">{"".join(_linha(r) for r in falhas)}</ul>'
 
-    return f"<h2>Regras de negócio (configuradas via Streamlit)</h2>{corpo}"
+    return f"<h2>Regras de negócio</h2>{corpo}"
 
 
 def _tabela_regras_usuario_detalhado(regras_usuario: List[Dict[str, Any]]) -> str:
     """Mesma ideia da função acima, mas no formato antigo do relatório detalhado:
     tabela completa (passou e não passou), uma linha por regra, com evidência
-    técnica e possível conclusão. Omite a seção se não há regra de usuário."""
+    técnica. Omite a seção se não há regra de usuário.
+
+    Sem coluna de "possível conclusão": regra de usuário nunca usa o separador
+    evidência/conclusão (ver _separar_evidencia_conclusao), então essa coluna
+    sempre saía vazia aqui."""
     if not regras_usuario:
         return ""
 
     cabecalho = (
         "<tr><th>Regra</th><th>Colunas</th><th>Resultado</th>"
-        "<th>% conformidade</th><th>Violações</th><th>Evidência técnica</th>"
-        "<th>Possível conclusão</th></tr>"
+        "<th>% conformidade</th><th>Violações</th><th>Evidência técnica</th></tr>"
     )
 
+    def _fmt_violacoes(r):
+        if r["qtd_violacoes"] is None:
+            return "—"
+        if r.get("qtd_linhas_avaliadas"):
+            return f"{r['qtd_violacoes']}/{r['qtd_linhas_avaliadas']}"
+        return str(r["qtd_violacoes"])
+
     def _linha(r):
-        evidencia, conclusao = _separar_evidencia_conclusao(r["mensagem"])
         return (
             "<tr>"
             f"<td>{html.escape(r['nome_exibicao'])}</td>"
             f"<td>{html.escape(r['colunas_envolvidas'] or '')}</td>"
             f"<td>{'✅' if r['passou'] else '❌'}</td>"
             f"<td>{_fmt(r['percentual_conformidade'], '%', casas=2)}</td>"
-            f"<td>{r['qtd_violacoes'] if r['qtd_violacoes'] is not None else '—'}</td>"
-            f"<td>{html.escape(evidencia)}</td>"
-            f"<td>{html.escape(conclusao)}</td>"
+            f"<td>{_fmt_violacoes(r)}</td>"
+            f"<td>{html.escape(r['mensagem'] or '')}</td>"
             "</tr>"
         )
 
     linhas = "".join(_linha(r) for r in regras_usuario)
-    return f"<h2>Regras de negócio (configuradas via Streamlit)</h2><table>{cabecalho}{linhas}</table>"
+    return f"<h2>Regras de negócio</h2><table>{cabecalho}{linhas}</table>"
 
 
 def _tabela_colunas_completa(colunas: List[Dict[str, Any]]) -> str:

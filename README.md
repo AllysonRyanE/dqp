@@ -1,3 +1,5 @@
+<p align="center"><img src="docs/logo.png" alt="dqp" width="220"></p>
+
 # dqp: Data Quality Profiler
 
 Ferramenta de linha de comando que automatiza o perfilamento e a avaliação de qualidade de dados em bases volumosas e heterogêneas, desenvolvida no contexto da Plataforma Big Data PE da Agência Estadual de Tecnologia da Informação (ATI-PE).

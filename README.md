@@ -1,5 +1,7 @@
 # dqp: Data Quality Profiler
 
+<p align="center"><img src="docs/logo.png" alt="dqp" width="300"></p>
+
 Ferramenta de linha de comando que automatiza o perfilamento e a avaliação de qualidade de dados em bases volumosas e heterogêneas.
 
 Este README é um guia rápido de instalação e uso. Para o detalhamento das métricas calculadas, veja [`docs/catalogo_metricas.md`](docs/catalogo_metricas.md).

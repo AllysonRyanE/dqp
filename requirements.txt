@@ -1,0 +1,32 @@
+# Core Data Profiling & Quality
+great-expectations>=0.18.0  # validação de regras (user_rules_engine.py), via SQLAlchemy/duckdb-engine
+
+# Data Manipulation
+pandas>=2.0.0
+numpy>=1.24.0
+
+# Database / Fontes
+sqlalchemy>=2.0.0
+duckdb>=0.9.0  # motor de perfilamento local (OLAP embarcado)
+duckdb-engine>=0.9.0  # dialeto SQLAlchemy p/ duckdb:// (exigido pelo great_expectations)
+trino>=0.328.0  # Trino (Hive e Iceberg)
+psycopg2-binary>=2.9.0  # PostgreSQL (data mart)
+pymysql>=1.1.0  # MySQL (fonte)
+pymssql>=2.3.0  # SQL Server (fonte): wheel manylinux autocontido, sem driver ODBC de sistema
+oracledb>=2.0.0  # Oracle (fonte): modo thin, sem Oracle Instant Client de sistema
+
+# Web Framework
+streamlit>=1.28.0  # app_regras.py
+
+# Utilities
+python-dotenv>=1.0.0
+loguru>=0.7.0  # Logging
+
+# Development & Testing
+pytest>=7.4.0
+pytest-cov>=4.1.0
+pytest-mock>=3.12.0
+black>=23.11.0
+flake8>=6.1.0
+mypy>=1.7.0
+pre-commit>=3.5.0
